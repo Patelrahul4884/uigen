@@ -1,0 +1,115 @@
+name: Claude PR Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  claude-review:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run linter
+        id: lint
+        run: npm run lint || echo "lint_failed=true" >> $GITHUB_OUTPUT
+        continue-on-error: true
+
+      - name: Run tests
+        id: test
+        run: npm run test -- --run || echo "test_failed=true" >> $GITHUB_OUTPUT
+        continue-on-error: true
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Run Claude PR Review
+        uses: anthropics/claude-code-action@v1
+        with:
+          # Authentication: Since you're using Claude.ai GitHub integration,
+          # the API key might be handled automatically by the Claude GitHub App.
+          # If automatic PR reviews don't work, add ANTHROPIC_API_KEY to repository secrets.
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+
+          custom_instructions: |
+            # UIGen PR Review Instructions
+
+            You are reviewing a pull request for UIGen, a React component generator application.
+
+            ## Review Focus Areas
+
+            ### Code Quality
+            - Check for React best practices (hooks, component patterns)
+            - Verify Tailwind CSS usage (no inline styles)
+            - Ensure proper TypeScript/JavaScript patterns
+            - Look for potential performance issues
+
+            ### Architecture
+            - Virtual File System changes (src/lib/file-system.ts)
+            - AI prompt modifications (src/lib/prompts/)
+            - Database schema changes (prisma/schema.prisma)
+            - API route implementations
+
+            ### Security
+            - Check for XSS vulnerabilities in component generation
+            - Verify proper authentication/authorization
+            - Look for SQL injection risks in Prisma queries
+            - Check environment variable handling
+
+            ### Testing
+            - Verify test coverage for new features
+            - Check that existing tests still pass
+            - Lint results: ${{ steps.lint.outcome }}
+            - Test results: ${{ steps.test.outcome }}
+
+            ### Accessibility
+            - Semantic HTML usage
+            - ARIA labels and roles
+            - Keyboard navigation support
+            - Color contrast considerations
+
+            ## Project-Specific Conventions
+
+            - All generated components must have /App.jsx as entry point
+            - Use @/ import alias for local imports
+            - Style exclusively with Tailwind CSS
+            - Use functional components with hooks
+            - Follow the generation prompt guidelines in src/lib/prompts/generation.tsx
+
+            ## Review Output
+
+            Please provide:
+            1. **Summary** - Overview of changes and their impact
+            2. **Strengths** - What's done well
+            3. **Concerns** - Issues that need attention (if any)
+            4. **Suggestions** - Optional improvements
+            5. **Testing** - Recommendations for testing these changes
+
+            Be constructive, specific, and helpful. Focus on meaningful feedback that improves code quality.
+
+          allowed_tools: >-
+            Read,
+            Glob,
+            Grep,
+            Bash(git:*),
+            Bash(npm:*),
+            Bash(npx:*)
